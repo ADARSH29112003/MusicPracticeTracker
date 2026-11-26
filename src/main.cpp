@@ -31,7 +31,7 @@ public:
         level = l;
     }
 
-    Practice(Practice &p) {
+    Practice(const Practice &p) {
         id = p.id;
         strcpy(title, p.title);
         strcpy(composer, p.composer);

@@ -1,28 +1,46 @@
 #include <iostream>
 #include <fstream>
+#include <string>
 #include <cstring>
-#include <cstdio>   // remove(), rename()
-#include <cctype>   // toupper()
+#include <cstdio>
+#include <cctype>
+#include <vector>
+#include <algorithm>
 using namespace std;
 
 const char FILE_NAME[] = "practice.dat";
 const char TEMP_NAME[] = "temp.dat";
+const char CSV_NAME[] = "practice.csv";
 const int MAX_RECORDS = 50;
+const int MAX_TEXT = 30;
 
-// ---------- Plain data stored in the file (no virtual functions here) ----------
 struct FileRecord {
-    int type;          // 0 = General, 1 = Piano, 2 = Guitar
+    int type;
     int id;
-    char title[30];
-    char composer[30];
+    char title[MAX_TEXT];
+    char composer[MAX_TEXT];
     float goal;
     float done;
     char level;
-    int extra;         // piano grade OR guitar capo
+    int extra;
 };
 
-// ---------- Small input helpers (they keep asking until input is valid) ----------
-int readInt(const char *msg, int low, int high) {
+class MyError {
+    string message;
+public:
+    MyError(string m) {
+        message = m;
+    }
+    string what() const {
+        return message;
+    }
+};
+
+inline bool isValidLevel(char c) {
+    return c == 'B' || c == 'I' || c == 'A';
+}
+
+int readInt(string msg, int low, int high) {
     int n;
     cout << msg;
     cin >> n;
@@ -36,7 +54,7 @@ int readInt(const char *msg, int low, int high) {
     return n;
 }
 
-float readFloat(const char *msg, float low) {
+float readFloat(string msg, float low) {
     float n;
     cout << msg;
     cin >> n;
@@ -50,105 +68,147 @@ float readFloat(const char *msg, float low) {
     return n;
 }
 
-void readText(const char *msg, char dest[], int size) {
+string readText(string msg) {
+    string s;
     while (true) {
         cout << msg;
-        cin.getline(dest, size);
-        if (cin.fail()) {               // text was too long
-            cin.clear();
-            cin.ignore(1000, '\n');
-        }
-        if (strlen(dest) > 0) return;   // must not be empty
-        cout << "Cannot be empty. ";
+        getline(cin, s);
+        if (s.length() == 0)
+            cout << "Cannot be empty." << endl;
+        else if (s.length() >= MAX_TEXT)
+            cout << "Too long (maximum 29 characters)." << endl;
+        else
+            return s;
     }
 }
 
 char readLevel() {
-    char l;
+    char c;
     while (true) {
         cout << "Enter level (B/I/A): ";
-        cin >> l;
+        cin >> c;
         cin.ignore(1000, '\n');
-        l = toupper(l);
-        if (l == 'B' || l == 'I' || l == 'A') return l;
+        c = toupper(c);
+        if (isValidLevel(c))
+            return c;
         cout << "Invalid. ";
     }
 }
 
-bool confirm(const char *msg) {
+bool confirm(string msg) {
     char c;
     cout << msg << " (y/n): ";
     cin >> c;
     cin.ignore(1000, '\n');
-    return (c == 'y' || c == 'Y');
+    return c == 'y' || c == 'Y';
 }
 
-// ======================= BASE CLASS =======================
-class Practice {
-protected:                  // protected: child classes can use these too
+template <class T>
+T biggerOf(T a, T b) {
+    if (a < b)
+        return b;
+    return a;
+}
+
+struct UndoItem {
     int id;
-    char title[30];
-    char composer[30];
+    float oldDone;
+};
+
+template <class T>
+class Stack {
+    T items[20];
+    int top;
+public:
+    Stack() {
+        top = 0;
+    }
+    bool isEmpty() const {
+        return top == 0;
+    }
+    bool isFull() const {
+        return top == 20;
+    }
+    void push(T item) {
+        if (!isFull()) {
+            items[top] = item;
+            top++;
+        }
+    }
+    T pop() {
+        top--;
+        return items[top];
+    }
+};
+
+Stack<UndoItem> undoStack;
+
+class Practice {
+protected:
+    int id;
+    string title;
+    string composer;
     float goal;
     float done;
     char level;
-    static int cnt;         // shared by all objects: how many records exist
+    static int count;
 
 public:
-    // Default constructor
     Practice() {
         id = 0;
-        strcpy(title, "");
-        strcpy(composer, "");
+        title = "";
+        composer = "";
         goal = 0;
         done = 0;
         level = 'B';
     }
 
-    // Constructor that builds an object from a record read from the file
-    Practice(const FileRecord &r) {
-        id = r.id;
-        strcpy(title, r.title);
-        strcpy(composer, r.composer);
-        goal = r.goal;
-        done = r.done;
-        level = r.level;
+    Practice(int id, string title, string composer, float goal, float done, char level) {
+        this->id = id;
+        this->title = title;
+        this->composer = composer;
+        this->goal = goal;
+        this->done = done;
+        this->level = level;
     }
 
-    // Copy constructor
     Practice(const Practice &p) {
         id = p.id;
-        strcpy(title, p.title);
-        strcpy(composer, p.composer);
+        title = p.title;
+        composer = p.composer;
         goal = p.goal;
         done = p.done;
         level = p.level;
     }
 
-    // Virtual destructor: when we delete a Practice* that really points to a
-    // PianoPractice, C++ cleans up the correct (child) class too.
     virtual ~Practice() {
     }
 
     int getId() const { return id; }
-    void setId(int i) { id = i; }
-    void setDone(float d) { done = d; }
+    string getTitle() const { return title; }
+    string getComposer() const { return composer; }
+    float getGoal() const { return goal; }
+    float getDone() const { return done; }
+    char getLevel() const { return level; }
+
+    void setId(int id) { this->id = id; }
+    void setDone(float done) { this->done = done; }
 
     float getPercent() const {
-        if (goal <= 0) return 0;
+        if (goal <= 0)
+            return 0;
         return done / goal * 100;
     }
 
-    // ----- virtual functions: each child class can give its own version -----
     virtual int getType() const { return 0; }
     virtual int getExtra() const { return 0; }
-    virtual const char* typeName() const { return "General"; }
+    virtual string typeName() const { return "General"; }
 
     virtual void input() {
-        readText("Enter title: ", title, 30);
-        readText("Enter composer: ", composer, 30);
-        goal  = readFloat("Enter goal hours (at least 0.1): ", 0.1);
-        done  = readFloat("Enter hours done: ", 0);
+        title = readText("Enter title: ");
+        composer = readText("Enter composer: ");
+        goal = readFloat("Enter goal hours (at least 0.1): ", 0.1);
+        done = readFloat("Enter hours done: ", 0);
         level = readLevel();
     }
 
@@ -157,13 +217,12 @@ public:
             << "  Goal:" << goal << "  Done:" << done << "  Level:" << level;
     }
 
-    // Convert the object into a plain record so it can be saved in the file
     FileRecord toRecord() const {
         FileRecord r = {};
         r.type = getType();
         r.id = id;
-        strcpy(r.title, title);
-        strcpy(r.composer, composer);
+        strncpy(r.title, title.c_str(), MAX_TEXT - 1);
+        strncpy(r.composer, composer.c_str(), MAX_TEXT - 1);
         r.goal = goal;
         r.done = done;
         r.level = level;
@@ -171,71 +230,71 @@ public:
         return r;
     }
 
-    // ----- operator overloading -----
-    // Type conversion: a Practice can be used as a float (its progress %)
-    operator float() const { return getPercent(); }
-
-    // == : same piece if title and composer are the same
-    bool operator==(const Practice &p) const {
-        return strcmp(title, p.title) == 0 && strcmp(composer, p.composer) == 0;
+    operator float() const {
+        return getPercent();
     }
 
-    // < : a piece is "less" if its progress is lower
+    bool operator==(const Practice &p) const {
+        return title == p.title && composer == p.composer;
+    }
+
     bool operator<(const Practice &p) const {
         return getPercent() < p.getPercent();
     }
 
-    // += : add practice hours   (example: piece += 2.5;)
     Practice& operator+=(float hours) {
         done += hours;
         return *this;
     }
 
-    // << and >> are friends so they can be used like cout << p and cin >> p
     friend ostream& operator<<(ostream &out, const Practice &p);
     friend istream& operator>>(istream &in, Practice &p);
     friend void showProgress(const Practice &p);
 
-    // static functions
-    static int getCount() { return cnt; }
-    static void addCount() { cnt++; }
-    static void removeCount() { cnt--; }
+    static int getCount() { return count; }
+    static void setCount(int n) { count = n; }
+    static void addCount() { count++; }
+    static void removeCount() { count--; }
 };
 
-int Practice::cnt = 0;
+int Practice::count = 0;
 
-// ======================= DERIVED CLASS 1 =======================
 class PianoPractice : public Practice {
-    int grade;      // 1 to 8
+    int grade;
 public:
-    PianoPractice() : Practice() { grade = 1; }
-    PianoPractice(const FileRecord &r) : Practice(r) { grade = r.extra; }
-
+    PianoPractice() : Practice() {
+        grade = 1;
+    }
+    PianoPractice(int id, string title, string composer, float goal, float done, char level, int grade)
+        : Practice(id, title, composer, goal, done, level) {
+        this->grade = grade;
+    }
     virtual int getType() const { return 1; }
     virtual int getExtra() const { return grade; }
-    virtual const char* typeName() const { return "Piano"; }
-
+    virtual string typeName() const { return "Piano"; }
     virtual void input() {
-        Practice::input();                    // first read the common data
+        Practice::input();
         grade = readInt("Enter piano grade (1-8): ", 1, 8);
     }
     virtual void output(ostream &out) const {
-        Practice::output(out);                // first print the common data
+        Practice::output(out);
         out << "  Grade:" << grade;
     }
 };
 
-// ======================= DERIVED CLASS 2 =======================
 class GuitarPractice : public Practice {
-    int capo;       // 0 to 12
+    int capo;
 public:
-    GuitarPractice() : Practice() { capo = 0; }
-    GuitarPractice(const FileRecord &r) : Practice(r) { capo = r.extra; }
-
+    GuitarPractice() : Practice() {
+        capo = 0;
+    }
+    GuitarPractice(int id, string title, string composer, float goal, float done, char level, int capo)
+        : Practice(id, title, composer, goal, done, level) {
+        this->capo = capo;
+    }
     virtual int getType() const { return 2; }
     virtual int getExtra() const { return capo; }
-    virtual const char* typeName() const { return "Guitar"; }
-
+    virtual string typeName() const { return "Guitar"; }
     virtual void input() {
         Practice::input();
         capo = readInt("Enter capo fret (0-12): ", 0, 12);
@@ -246,7 +305,6 @@ public:
     }
 };
 
-// ---------- << and >> just call the virtual functions ----------
 ostream& operator<<(ostream &out, const Practice &p) {
     p.output(out);
     return out;
@@ -257,9 +315,8 @@ istream& operator>>(istream &in, Practice &p) {
     return in;
 }
 
-// Friend function: can read private/protected data of Practice
 void showProgress(const Practice &p) {
-    float percent = p;     // type conversion: Practice -> float
+    float percent = p;
     cout << p.title << " - " << p.composer << endl;
     cout << "Goal: " << p.goal << "  Done: " << p.done << endl;
     cout << "Progress: " << percent << " %" << endl;
@@ -267,184 +324,244 @@ void showProgress(const Practice &p) {
         cout << "Goal completed!" << endl;
 }
 
-// ======================= FILE FUNCTIONS =======================
-
-// Look at the "type" in the record and create the right kind of object with new
 Practice* makeObject(const FileRecord &r) {
-    if (r.type == 1) return new PianoPractice(r);
-    if (r.type == 2) return new GuitarPractice(r);
-    return new Practice(r);
+    if (r.type == 1)
+        return new PianoPractice(r.id, r.title, r.composer, r.goal, r.done, r.level, r.extra);
+    if (r.type == 2)
+        return new GuitarPractice(r.id, r.title, r.composer, r.goal, r.done, r.level, r.extra);
+    return new Practice(r.id, r.title, r.composer, r.goal, r.done, r.level);
 }
 
-void loadCount() {
+int countRecords() {
     ifstream fin(FILE_NAME, ios::binary);
-    FileRecord r;
-    while (fin.read((char*)&r, sizeof(r))) {
-        Practice::addCount();
-    }
+    if (!fin)
+        return 0;
+    fin.seekg(0, ios::end);
+    int bytes = (int)fin.tellg();
     fin.close();
+    return bytes / (int)sizeof(FileRecord);
 }
 
-// Returns a NEW object. The caller must delete it.
-Practice* getRecord(int pos) {
+FileRecord readRecord(int pos) {
     ifstream fin(FILE_NAME, ios::binary);
+    if (!fin)
+        throw MyError("Cannot open the data file.");
     FileRecord r = {};
     fin.seekg(pos * sizeof(FileRecord));
     fin.read((char*)&r, sizeof(r));
     fin.close();
+    return r;
+}
+
+Practice* getRecord(int pos) {
+    FileRecord r = readRecord(pos);
     return makeObject(r);
 }
 
-void saveAt(int pos, const Practice *p) {
+void writeRecordAt(int pos, const Practice *p) {
     FileRecord r = p->toRecord();
     fstream f(FILE_NAME, ios::binary | ios::in | ios::out);
+    if (!f)
+        throw MyError("Cannot open the data file.");
     f.seekp(pos * sizeof(FileRecord));
     f.write((char*)&r, sizeof(r));
     f.close();
 }
 
+void appendRecord(const Practice *p) {
+    FileRecord r = p->toRecord();
+    ofstream fout(FILE_NAME, ios::binary | ios::app);
+    if (!fout)
+        throw MyError("Cannot open the data file.");
+    fout.write((char*)&r, sizeof(r));
+    fout.close();
+}
+
 int findPos(int id) {
     for (int i = 0; i < Practice::getCount(); i++) {
-        Practice *p = getRecord(i);
-        int found = p->getId();
-        delete p;
-        if (found == id) return i;
+        FileRecord r = readRecord(i);
+        if (r.id == id)
+            return i;
     }
     return -1;
 }
 
-int readId() {
-    return readInt("Enter ID: ", 1, 999999);
+int askAndFind() {
+    int id = readInt("Enter ID: ", 1, 999999);
+    int pos = findPos(id);
+    if (pos == -1)
+        throw MyError("Piece not found.");
+    return pos;
 }
 
-// ======================= MENU FUNCTIONS =======================
+vector<Practice*> loadAll() {
+    vector<Practice*> all;
+    for (int i = 0; i < Practice::getCount(); i++)
+        all.push_back(getRecord(i));
+    return all;
+}
+
+void freeAll(vector<Practice*> &all) {
+    int n = all.size();
+    for (int i = 0; i < n; i++)
+        delete all[i];
+    all.clear();
+}
+
+string searchTitle;
+
+bool hasTitle(Practice *p) {
+    return p->getTitle() == searchTitle;
+}
+
+bool isCompleted(Practice *p) {
+    return p->getPercent() >= 100;
+}
+
+bool higherProgress(Practice *a, Practice *b) {
+    return *b < *a;
+}
 
 void addPiece() {
-    if (Practice::getCount() >= MAX_RECORDS) {
-        cout << "Storage is full." << endl;
-        return;
-    }
+    if (Practice::getCount() >= MAX_RECORDS)
+        throw MyError("Storage is full.");
 
-    int id = readId();
-    if (findPos(id) != -1) {
-        cout << "ID already exists." << endl;
-        return;
-    }
+    int id = readInt("Enter ID: ", 1, 999999);
+    if (findPos(id) != -1)
+        throw MyError("ID already exists.");
 
     cout << "1. Piano   2. Guitar   3. Other" << endl;
     int type = readInt("Choose instrument: ", 1, 3);
 
-    Practice *p;                          // a base pointer can point to any child
-    if (type == 1)      p = new PianoPractice();
-    else if (type == 2) p = new GuitarPractice();
-    else                p = new Practice();
+    Practice *p;
+    if (type == 1)
+        p = new PianoPractice();
+    else if (type == 2)
+        p = new GuitarPractice();
+    else
+        p = new Practice();
 
     p->setId(id);
-    cin >> *p;                            // uses overloaded >>
+    cin >> *p;
 
-    // check for the same title + composer using overloaded ==
-    for (int i = 0; i < Practice::getCount(); i++) {
-        Practice *old = getRecord(i);
-        bool same = (*old == *p);
-        delete old;
-        if (same) {
-            cout << "This piece already exists." << endl;
-            delete p;
-            return;
-        }
+    vector<Practice*> all = loadAll();
+    bool same = false;
+    int n = all.size();
+    for (int i = 0; i < n; i++) {
+        if (*all[i] == *p)
+            same = true;
+    }
+    freeAll(all);
+
+    if (same) {
+        delete p;
+        throw MyError("This piece already exists.");
     }
 
-    FileRecord r = p->toRecord();
-    ofstream fout(FILE_NAME, ios::binary | ios::app);
-    fout.write((char*)&r, sizeof(r));
-    fout.close();
-
+    appendRecord(p);
     Practice::addCount();
     delete p;
     cout << "Piece added successfully." << endl;
 }
 
 void displayAll() {
-    if (Practice::getCount() == 0) {
-        cout << "No records found." << endl;
-        return;
-    }
-    for (int i = 0; i < Practice::getCount(); i++) {
-        Practice *p = getRecord(i);
-        cout << *p << endl;               // uses overloaded <<
-        delete p;
-    }
-    cout << "Total pieces: " << Practice::getCount() << endl;
+    if (Practice::getCount() == 0)
+        throw MyError("No records found.");
+    vector<Practice*> all = loadAll();
+    int n = all.size();
+    for (int i = 0; i < n; i++)
+        cout << *all[i] << endl;
+    cout << "Total pieces: " << n << endl;
+    freeAll(all);
 }
 
-void searchPiece() {
-    int pos = findPos(readId());
-    if (pos == -1) {
-        cout << "Piece not found." << endl;
-        return;
-    }
+void searchById() {
+    int pos = askAndFind();
     Practice *p = getRecord(pos);
     cout << *p << endl;
     delete p;
 }
 
-void progressPiece() {
-    int pos = findPos(readId());
-    if (pos == -1) {
-        cout << "Piece not found." << endl;
-        return;
+void findByTitle() {
+    searchTitle = readText("Enter title to find: ");
+    vector<Practice*> all = loadAll();
+    vector<Practice*>::iterator it = find_if(all.begin(), all.end(), hasTitle);
+    if (it == all.end()) {
+        freeAll(all);
+        throw MyError("No piece with that title.");
     }
+    cout << **it << endl;
+    freeAll(all);
+}
+
+void progressPiece() {
+    int pos = askAndFind();
     Practice *p = getRecord(pos);
     showProgress(*p);
     delete p;
 }
 
-// Replace "hours done" with a new value (with confirmation)
 void updateHours() {
-    int pos = findPos(readId());
-    if (pos == -1) {
-        cout << "Piece not found." << endl;
-        return;
-    }
+    int pos = askAndFind();
     Practice *p = getRecord(pos);
     cout << "Current record: " << *p << endl;
 
     float newDone = readFloat("Enter new hours done: ", 0);
-    if (confirm("Save this change?")) {
-        p->setDone(newDone);
-        saveAt(pos, p);
-        cout << "Record updated." << endl;
-    } else {
+    if (!confirm("Save this change?")) {
+        delete p;
         cout << "Update cancelled." << endl;
-    }
-    delete p;
-}
-
-// Add today's hours to the old value, using overloaded +=
-void addHours() {
-    int pos = findPos(readId());
-    if (pos == -1) {
-        cout << "Piece not found." << endl;
         return;
     }
-    Practice *p = getRecord(pos);
-    float hrs = readFloat("Hours practised today: ", 0.1);
-    if (confirm("Add these hours?")) {
-        *p += hrs;                        // uses overloaded +=
-        saveAt(pos, p);
-        cout << "Hours added." << endl;
-    } else {
-        cout << "Cancelled." << endl;
-    }
+
+    Practice oldCopy(*p);
+    UndoItem item;
+    item.id = oldCopy.getId();
+    item.oldDone = oldCopy.getDone();
+    undoStack.push(item);
+
+    p->setDone(newDone);
+    writeRecordAt(pos, p);
     delete p;
+    cout << "Record updated." << endl;
+}
+
+void addHours() {
+    int pos = askAndFind();
+    Practice *p = getRecord(pos);
+    float hours = readFloat("Hours practised today: ", 0.1);
+    if (!confirm("Add these hours?")) {
+        delete p;
+        cout << "Cancelled." << endl;
+        return;
+    }
+
+    UndoItem item;
+    item.id = p->getId();
+    item.oldDone = p->getDone();
+    undoStack.push(item);
+
+    *p += hours;
+    writeRecordAt(pos, p);
+    delete p;
+    cout << "Hours added." << endl;
+}
+
+void undoHours() {
+    if (undoStack.isEmpty())
+        throw MyError("Nothing to undo.");
+    UndoItem item = undoStack.pop();
+    int pos = findPos(item.id);
+    if (pos == -1)
+        throw MyError("That piece no longer exists.");
+    Practice *p = getRecord(pos);
+    p->setDone(item.oldDone);
+    writeRecordAt(pos, p);
+    delete p;
+    cout << "Last hours change undone." << endl;
 }
 
 void deletePiece() {
-    int pos = findPos(readId());
-    if (pos == -1) {
-        cout << "Piece not found." << endl;
-        return;
-    }
+    int pos = askAndFind();
     Practice *p = getRecord(pos);
     cout << "Record to delete: " << *p << endl;
     delete p;
@@ -454,7 +571,6 @@ void deletePiece() {
         return;
     }
 
-    // copy every record except the one to delete into a temp file
     ifstream fin(FILE_NAME, ios::binary);
     ofstream fout(TEMP_NAME, ios::binary);
     FileRecord r;
@@ -475,58 +591,108 @@ void deletePiece() {
 
 void comparePieces() {
     cout << "First piece - ";
-    int pos1 = findPos(readId());
+    int pos1 = askAndFind();
     cout << "Second piece - ";
-    int pos2 = findPos(readId());
-    if (pos1 == -1 || pos2 == -1) {
-        cout << "One or both pieces not found." << endl;
-        return;
-    }
+    int pos2 = askAndFind();
+
     Practice *a = getRecord(pos1);
     Practice *b = getRecord(pos2);
 
     if (*a == *b)
         cout << "Both are the same piece." << endl;
-    if (*a < *b)
-        cout << "Second piece has more progress." << endl;
-    else if (*b < *a)
-        cout << "First piece has more progress." << endl;
-    else
+
+    if (*a < *b || *b < *a) {
+        Practice best = biggerOf(*a, *b);
+        cout << "Higher progress: " << best.getTitle() << endl;
+    } else {
         cout << "Both have equal progress." << endl;
+    }
 
     delete a;
     delete b;
 }
 
-int main() {
-    int choice;
-    loadCount();
+void showSorted() {
+    if (Practice::getCount() == 0)
+        throw MyError("No records found.");
+    vector<Practice*> all = loadAll();
+    sort(all.begin(), all.end(), higherProgress);
+    int n = all.size();
+    for (int i = 0; i < n; i++)
+        cout << all[i]->getPercent() << " %  " << *all[i] << endl;
+    freeAll(all);
+}
 
-    do {
+void countCompleted() {
+    vector<Practice*> all = loadAll();
+    int total = count_if(all.begin(), all.end(), isCompleted);
+    cout << "Pieces with goal completed: " << total << endl;
+    freeAll(all);
+}
+
+void exportCsv() {
+    vector<Practice*> all = loadAll();
+    ofstream fout(CSV_NAME);
+    if (!fout) {
+        freeAll(all);
+        throw MyError("Cannot create the CSV file.");
+    }
+    fout << "ID,Instrument,Title,Composer,Goal,Done,Level,Extra" << endl;
+    int n = all.size();
+    for (int i = 0; i < n; i++) {
+        Practice *p = all[i];
+        fout << p->getId() << "," << p->typeName() << "," << p->getTitle() << ","
+             << p->getComposer() << "," << p->getGoal() << "," << p->getDone() << ","
+             << p->getLevel() << "," << p->getExtra() << endl;
+    }
+    fout.close();
+    freeAll(all);
+    cout << "Exported " << n << " records to " << CSV_NAME << endl;
+}
+
+int main() {
+    Practice::setCount(countRecords());
+    int choice = 0;
+
+    while (choice != 14) {
         cout << "\n==== MUSIC PRACTICE TRACKER ====" << endl;
         cout << "1. Add new piece" << endl;
         cout << "2. Display all pieces" << endl;
         cout << "3. Search piece by ID" << endl;
-        cout << "4. Show practice progress" << endl;
-        cout << "5. Update hours done" << endl;
-        cout << "6. Add today's practice hours" << endl;
-        cout << "7. Delete piece" << endl;
-        cout << "8. Compare two pieces" << endl;
-        cout << "9. Exit" << endl;
-        choice = readInt("Enter your choice: ", 1, 9);
+        cout << "4. Find piece by title" << endl;
+        cout << "5. Show practice progress" << endl;
+        cout << "6. Update hours done" << endl;
+        cout << "7. Add today's practice hours" << endl;
+        cout << "8. Delete piece" << endl;
+        cout << "9. Compare two pieces" << endl;
+        cout << "10. Show pieces sorted by progress" << endl;
+        cout << "11. Count completed pieces" << endl;
+        cout << "12. Export to CSV" << endl;
+        cout << "13. Undo last hours change" << endl;
+        cout << "14. Exit" << endl;
+        choice = readInt("Enter your choice: ", 1, 14);
 
-        switch (choice) {
-            case 1: addPiece(); break;
-            case 2: displayAll(); break;
-            case 3: searchPiece(); break;
-            case 4: progressPiece(); break;
-            case 5: updateHours(); break;
-            case 6: addHours(); break;
-            case 7: deletePiece(); break;
-            case 8: comparePieces(); break;
-            case 9: cout << "Goodbye!" << endl; break;
+        try {
+            switch (choice) {
+                case 1: addPiece(); break;
+                case 2: displayAll(); break;
+                case 3: searchById(); break;
+                case 4: findByTitle(); break;
+                case 5: progressPiece(); break;
+                case 6: updateHours(); break;
+                case 7: addHours(); break;
+                case 8: deletePiece(); break;
+                case 9: comparePieces(); break;
+                case 10: showSorted(); break;
+                case 11: countCompleted(); break;
+                case 12: exportCsv(); break;
+                case 13: undoHours(); break;
+                case 14: cout << "Goodbye!" << endl; break;
+            }
+        } catch (MyError &e) {
+            cout << "Error: " << e.what() << endl;
         }
-    } while (choice != 9);
+    }
 
     return 0;
 }

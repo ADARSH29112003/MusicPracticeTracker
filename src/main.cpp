@@ -96,3 +96,123 @@ public:
     PianoPractice(int i = 0) : Practice(i) {}
     int type() const { return 1; }
     string name() const { return "Piano"; }
+};
+
+int main() {
+    Practice* list[50];
+    int n = 0, nextId = 1;
+    Stack<int> undo;                       // last added ids (undo ke liye)
+
+    // ---------- File se load ----------
+    ifstream in("practice.txt");
+    if (in) {
+        int t, id;
+        while (n < 50 && in >> t >> id) {
+            Practice* p = (t == 1) ? new PianoPractice(id) : new Practice(id);
+            p->load(in);
+            list[n++] = p;
+            if (id >= nextId) nextId = id + 1;
+        }
+    }
+    Practice::setCount(n);
+
+    // ---------- ID se index dhundhne ka helper ----------
+    auto find = [&](int id) -> int {
+        for (int i = 0; i < n; i++)
+            if (list[i]->getId() == id) return i;
+        throw Err{"Practice with that ID not found."};
+    };
+
+    int ch;
+    do {
+        cout << "\n===== PRACTICE TRACKER =====\n"
+             << "1. Add practice\n"
+             << "2. Show all\n"
+             << "3. Log hours\n"
+             << "4. Show progress\n"
+             << "5. Search by title\n"
+             << "6. Compare two practices\n"
+             << "7. Undo last add\n"
+             << "0. Save & Exit\n";
+        ch = (int)num("Choice: ", 0, 7);
+
+        try {
+            switch (ch) {
+            case 1: {
+                if (n >= 50) throw Err{"List is full."};
+                Practice* p;
+                if (confirm("Piano practice?")) p = new PianoPractice(nextId);
+                else p = new Practice(nextId);
+                cin >> *p;                          // operator>>
+                for (int i = 0; i < n; i++)         // operator==
+                    if (*list[i] == *p) {
+                        delete p;
+                        throw Err{"Same title and composer already exist."};
+                    }
+                list[n++] = p;
+                undo.push(nextId++);
+                Practice::setCount(n);
+                cout << "Added!\n";
+                break;
+            }
+            case 2:
+                if (n == 0) cout << "Nothing to show.\n";
+                for (int i = 0; i < n; i++)
+                    cout << *list[i] << endl;       // operator<<
+                cout << "Total: " << Practice::getCount() << endl;
+                break;
+            case 3: {
+                int i = find((int)num("ID: ", 1));
+                float h = num("Hours to add: ", 0.1);
+                *list[i] += h;                      // operator+=
+                cout << "Updated. Total done: " << list[i]->getDone() << endl;
+                break;
+            }
+            case 4: {
+                int i = find((int)num("ID: ", 1));
+                showProgress(*list[i]);             // friend function
+                break;
+            }
+            case 5: {
+                string t = text("Title to search: ");
+                bool found = false;
+                for (int i = 0; i < n; i++)
+                    if (sameTitle(*list[i], t)) {   // friend function
+                        cout << *list[i] << endl;
+                        found = true;
+                    }
+                if (!found) cout << "No match.\n";
+                break;
+            }
+            case 6: {
+                int a = find((int)num("First ID: ", 1));
+                int b = find((int)num("Second ID: ", 1));
+                Practice best = bigger(*list[a], *list[b]);   // template + operator<
+                cout << "Ahead in progress:\n";
+                showProgress(best);
+                break;
+            }
+            case 7: {
+                if (undo.empty()) throw Err{"Nothing to undo."};
+                int i = find(undo.pop());
+                delete list[i];
+                for (int j = i; j < n - 1; j++) list[j] = list[j + 1];
+                n--;
+                Practice::setCount(n);
+                cout << "Last add undone.\n";
+                break;
+            }
+            }
+        } catch (Err &e) {
+            cout << "Error: " << e.m << endl;
+        }
+    } while (ch != 0);
+
+    // ---------- File me save ----------
+    ofstream out("practice.txt");
+    for (int i = 0; i < n; i++) list[i]->save(out);
+
+    for (int i = 0; i < n; i++) delete list[i];
+    cout << "Saved. Bye!\n";
+    return 0;
+}
